@@ -227,6 +227,7 @@ export const HeroBentoMorph: React.FC<HeroBentoMorphProps> = ({
               </div>
 
               <h1 className="mt-5 font-display text-[3.1rem] sm:text-7xl xl:text-[6.2rem] font-black uppercase tracking-tight leading-[0.88] text-[#FDFAE9]">
+                <span className="sr-only">Rohan Timalsina — </span>
                 Building systems that{' '}
                 <span className="inline-block relative text-[#FFC308] min-w-[2.6em]">
                   <AnimatePresence mode="wait">

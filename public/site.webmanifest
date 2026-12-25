@@ -1,0 +1,9 @@
+{
+  "name": "Rohan Timalsina — Portfolio",
+  "short_name": "Rohan Timalsina",
+  "description": "Official portfolio of Rohan Timalsina — AI, Full-Stack Developer & Aspiring Pentester from Kathmandu, Nepal.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FDFAE9",
+  "theme_color": "#6A00FE"
+}
