@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { motion, useScroll, useMotionValueEvent, useTransform, useSpring, AnimatePresence } from 'framer-motion';
+import { motion, useScroll, useMotionValueEvent, useTransform, useSpring } from 'framer-motion';
 import { ArrowUpRight } from 'lucide-react';
 import { CAPABILITIES, PROJECTS, Project, ProjectCategory } from '../data/portfolio';
 import { ProjectMockup } from './ProjectMockup';
@@ -12,11 +12,24 @@ interface CapabilitiesStageProps {
 const CHAPTER_ARTWORKS: Project['artwork'][] = ['fireguard', 'neopaila', 'kyber', 'echo'];
 const CHAPTER_PROJECTS: Project[] = [PROJECTS[0], PROJECTS[1], PROJECTS[2], PROJECTS[7]];
 
+/** Smoothly maps chapter progress [0..1] to an eased [0..1] entrance/hold/exit opacity */
+function partProgress(p: number, start: number, end: number, exitStart = 0.88, exitEnd = 1): number {
+  if (p <= start) return 0;
+  if (p < end) {
+    const t = (p - start) / (end - start);
+    return 1 - Math.pow(1 - t, 3); // cubic ease-out
+  }
+  if (p <= exitStart) return 1;
+  if (p >= exitEnd) return 0;
+  const t = (p - exitStart) / (exitEnd - exitStart);
+  return 1 - t * t; // smooth ease-in exit
+}
+
 /**
- * Sticky 4-chapter Capabilities showcase:
- * Clean obsidian -> deep indigo gradient, pinned editorial copy on left,
- * tilted glass-framed real UI mockups settling flat on right, and a subtle
- * vertical dot->pill scroll-progress indicator.
+ * Sticky 4-chapter Capabilities showcase where EVERY individual component
+ * (badge -> heading -> description -> each bullet pill one by one -> CTA -> mockup)
+ * fades & glides IN sequentially as you scroll through each capability, holds
+ * sharp, then gently fades OUT before the next capability assembles!
  */
 export const CapabilitiesStage: React.FC<CapabilitiesStageProps> = ({
   onJumpToCategory,
@@ -24,7 +37,7 @@ export const CapabilitiesStage: React.FC<CapabilitiesStageProps> = ({
 }) => {
   const stageRef = useRef<HTMLDivElement>(null);
   const [activeIdx, setActiveIdx] = useState(0);
-  const [chapterProg, setChapterProg] = useState(0);
+  const [chapterProg, setChapterProg] = useState(0.5);
 
   const { scrollYProgress } = useScroll({
     target: stageRef,
@@ -32,34 +45,45 @@ export const CapabilitiesStage: React.FC<CapabilitiesStageProps> = ({
   });
 
   const smoothScroll = useSpring(scrollYProgress, {
-    stiffness: 110,
+    stiffness: 105,
     damping: 26,
-    mass: 0.4,
+    mass: 0.42,
   });
 
   useMotionValueEvent(smoothScroll, 'change', (latest) => {
     const total = CAPABILITIES.length;
-    const raw = latest * total;
-    const idx = Math.min(total - 1, Math.max(0, Math.floor(raw)));
+    const raw = Math.min(total - 0.0001, Math.max(0, latest * total));
+    const idx = Math.floor(raw);
     setActiveIdx(idx);
-    setChapterProg(Math.min(1, Math.max(0, raw - idx)));
+    setChapterProg(raw - idx);
   });
 
-  // Gentle fade-in on enter and fade-out on exit for the entire sticky stage
-  const stageOpacity = useTransform(smoothScroll, [0, 0.03, 0.96, 1], [0.82, 1, 1, 0.35]);
+  // Gentle fade-in on stage enter and fade-out on stage exit
+  const stageOpacity = useTransform(smoothScroll, [0, 0.02, 0.97, 1], [0.75, 1, 1, 0.25]);
 
   const scrollToChapter = (idx: number) => {
     if (!stageRef.current) return;
     const rect = stageRef.current.getBoundingClientRect();
     const docTop = window.scrollY + rect.top;
     const scrollable = rect.height - window.innerHeight;
+    // Scroll to the midpoint where every component of that chapter is 100% visible
     window.scrollTo({
-      top: docTop + ((idx + 0.12) / CAPABILITIES.length) * scrollable,
+      top: docTop + ((idx + 0.68) / CAPABILITIES.length) * scrollable,
       behavior: 'smooth',
     });
   };
 
   const current = CAPABILITIES[activeIdx];
+  // First chapter starts softly visible right away at scroll 0 so it never looks empty
+  const p = activeIdx === 0 ? Math.max(chapterProg, 0.28) : chapterProg;
+  // Last chapter holds visible at the bottom exit
+  const exitS = activeIdx === CAPABILITIES.length - 1 ? 0.95 : 0.88;
+
+  const badgeV = partProgress(p, 0.0, 0.14, exitS, 1);
+  const titleV = partProgress(p, 0.06, 0.22, exitS, 1);
+  const descV = partProgress(p, 0.16, 0.34, exitS, 1);
+  const ctaV = partProgress(p, 0.54, 0.7, exitS, 1);
+  const cardV = partProgress(p, 0.06, 0.3, exitS, 1);
 
   return (
     <section
@@ -69,7 +93,7 @@ export const CapabilitiesStage: React.FC<CapabilitiesStageProps> = ({
         position: 'relative',
         background: 'linear-gradient(180deg, #6A00FE 0%, #4C00BF 55%, #261066 100%)',
       }}
-      className="relative h-[320vh] text-white"
+      className="relative h-[440vh] text-white"
     >
       <motion.div
         style={{ opacity: stageOpacity }}
@@ -78,53 +102,80 @@ export const CapabilitiesStage: React.FC<CapabilitiesStageProps> = ({
         <div className="pointer-events-none absolute inset-0 grid-bg-dark opacity-50" />
 
         <div className="relative z-10 mx-auto max-w-[1400px] w-full px-5 sm:px-10 pt-20 pb-8 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-12 items-center">
-          {/* Left Pinned Copy */}
+          {/* Left Pinned Copy — each piece fades in one by one per capability */}
           <div className="lg:col-span-5">
-            <div className="font-mono text-[11px] uppercase tracking-[0.22em] text-[#A78BFA] mb-4">
-              Capabilities · {current.index} / 04
+            <div
+              style={{
+                opacity: badgeV,
+                transform: `translate3d(${(1 - badgeV) * -28}px, 0, 0)`,
+                willChange: 'transform, opacity',
+              }}
+              className="inline-flex items-center gap-2 rounded-full bg-white/10 border border-white/20 px-3.5 py-1 font-mono text-[11px] uppercase tracking-[0.2em] text-[#FFC308] mb-4"
+            >
+              <span>Capabilities · {current.index} / 04</span>
             </div>
 
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={current.id}
-                initial={{ opacity: 0, y: 18 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -14 }}
-                transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
-              >
-                <h2 className="font-display text-4xl sm:text-6xl xl:text-[4.2rem] font-semibold tracking-[-0.03em] leading-[0.98] text-white">
-                  {current.title}{' '}
-                  <span className="font-serif italic font-normal text-[#F5B700]">
-                    {current.highlight}
-                  </span>
-                </h2>
+            <h2
+              style={{
+                opacity: titleV,
+                transform: `translate3d(0, ${(1 - titleV) * 30}px, 0) scale(${0.96 + titleV * 0.04})`,
+                willChange: 'transform, opacity',
+              }}
+              className="font-display text-4xl sm:text-6xl xl:text-[4.4rem] font-black uppercase tracking-tight leading-[0.9] text-white"
+            >
+              {current.title}{' '}
+              <span className="font-serif italic font-normal normal-case text-[#FFC308]">
+                {current.highlight}
+              </span>
+            </h2>
 
-                <p className="mt-5 text-base sm:text-lg text-white/70 max-w-md leading-relaxed">
-                  {current.description}
-                </p>
+            <p
+              style={{
+                opacity: descV,
+                transform: `translate3d(0, ${(1 - descV) * 26}px, 0)`,
+                willChange: 'transform, opacity',
+              }}
+              className="mt-4 text-base sm:text-lg text-white/80 max-w-md leading-relaxed"
+            >
+              {current.description}
+            </p>
 
-                <ul className="mt-6 flex flex-wrap gap-2">
-                  {current.bullets.map((b) => (
-                    <li
-                      key={b}
-                      className="rounded-full border border-white/15 bg-white/[0.05] px-3.5 py-1.5 font-sans text-xs text-white/85"
-                    >
-                      {b}
-                    </li>
-                  ))}
-                </ul>
+            {/* Each capability bullet pill fades in sequentially one by one */}
+            <ul className="mt-5 flex flex-col sm:flex-row sm:flex-wrap gap-2">
+              {current.bullets.map((b, i) => {
+                const start = 0.26 + i * 0.1;
+                const end = start + 0.16;
+                const bv = partProgress(p, start, end, exitS, 1);
+                return (
+                  <li
+                    key={`${current.id}-${b}`}
+                    style={{
+                      opacity: bv,
+                      transform: `translate3d(${(1 - bv) * -32}px, ${(1 - bv) * 14}px, 0) scale(${0.94 + bv * 0.06})`,
+                      willChange: 'transform, opacity',
+                    }}
+                    className="rounded-full border border-white/25 bg-white/10 backdrop-blur-sm px-3.5 py-1.5 font-sans text-xs font-medium text-white w-fit"
+                  >
+                    {b}
+                  </li>
+                );
+              })}
+            </ul>
 
-                <button
-                  type="button"
-                  onClick={() => onJumpToCategory(current.filterTarget)}
-                  data-cursor="FILTER"
-                  className="mt-8 inline-flex items-center gap-2 font-display text-base font-semibold text-white hover:text-[#F5B700] transition-colors group"
-                >
-                  <span>Explore {current.filterTarget}</span>
-                  <ArrowUpRight className="h-4 w-4 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
-                </button>
-              </motion.div>
-            </AnimatePresence>
+            <button
+              type="button"
+              onClick={() => onJumpToCategory(current.filterTarget)}
+              data-cursor="FILTER"
+              style={{
+                opacity: ctaV,
+                transform: `translate3d(0, ${(1 - ctaV) * 20}px, 0)`,
+                willChange: 'transform, opacity',
+              }}
+              className="mt-7 inline-flex items-center gap-2 rounded-full bg-[#FFC308] hover:bg-[#FDFAE9] text-[#22005B] px-5 py-2.5 font-display text-lg font-black uppercase tracking-wider border-2 border-[#22005B] shadow-chunky-sm transition-colors group"
+            >
+              <span>Explore {current.filterTarget}</span>
+              <ArrowUpRight className="h-4 w-4 stroke-[2.5] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+            </button>
           </div>
 
           {/* Right Tilted Glass-Framed Real UI Mockup Deck */}
@@ -142,21 +193,21 @@ export const CapabilitiesStage: React.FC<CapabilitiesStageProps> = ({
                   }}
                   data-cursor={isActive ? 'VIEW' : 'NEXT'}
                   animate={{
-                    y: offset * 330,
-                    rotate: offset === 0 ? 0 : offset < 0 ? 3 : -3,
-                    scale: offset === 0 ? 1 : 0.9,
-                    opacity: Math.abs(offset) > 1 ? 0 : offset === 0 ? 1 : 0.25,
-                    zIndex: offset === 0 ? 20 : 10 - Math.abs(offset),
+                    y: isActive ? (1 - cardV) * 44 : offset * 330,
+                    rotate: isActive ? (1 - cardV) * -4 : offset < 0 ? 3 : -3,
+                    scale: isActive ? 0.92 + cardV * 0.08 : 0.88,
+                    opacity: Math.abs(offset) > 1 ? 0 : isActive ? 0.25 + cardV * 0.75 : 0.22,
+                    zIndex: isActive ? 20 : 10 - Math.abs(offset),
                   }}
                   transition={{ type: 'spring', stiffness: 200, damping: 26 }}
-                  className="absolute inset-x-0 mx-auto w-full max-w-[600px] flex flex-col rounded-2xl border border-white/15 bg-[#0F121D] shadow-[0_32px_90px_rgba(0,0,0,0.6)] overflow-hidden text-left"
+                  className="absolute inset-x-0 mx-auto w-full max-w-[600px] flex flex-col rounded-2xl border-[4px] border-[#FDFAE9] bg-[#0F121D] shadow-[0_32px_90px_rgba(0,0,0,0.6)] overflow-hidden text-left"
                 >
                   <div className="aspect-[16/10] w-full">
                     <ProjectMockup artwork={CHAPTER_ARTWORKS[idx]} />
                   </div>
-                  <div className="flex items-center justify-between px-4 py-2.5 bg-[#0A0812] border-t border-white/10 font-mono text-[10px] uppercase tracking-wider text-white/65">
+                  <div className="flex items-center justify-between px-4 py-2.5 bg-[#0A0812] border-t border-white/10 font-mono text-[10px] uppercase tracking-wider text-white/75">
                     <span>{cap.tag}</span>
-                    <span className="text-[#A78BFA]">Open Case Study ↗</span>
+                    <span className="text-[#FFC308] font-bold">Open Case Study ↗</span>
                   </div>
                 </motion.button>
               );
@@ -174,13 +225,13 @@ export const CapabilitiesStage: React.FC<CapabilitiesStageProps> = ({
                   onClick={() => scrollToChapter(idx)}
                   aria-label={`Jump to ${cap.title}`}
                   className={`relative rounded-full transition-all duration-300 overflow-hidden ${
-                    isActive ? 'w-1.5 h-12 bg-white/20' : 'w-1.5 h-1.5 bg-white/35 hover:bg-white'
+                    isActive ? 'w-2 h-14 bg-white/25' : 'w-2 h-2 bg-white/40 hover:bg-[#FFC308]'
                   }`}
                 >
                   {isActive && (
                     <span
-                      className="absolute top-0 left-0 right-0 rounded-full bg-[#F5B700]"
-                      style={{ height: `${Math.max(18, chapterProg * 100)}%` }}
+                      className="absolute top-0 left-0 right-0 rounded-full bg-[#FFC308]"
+                      style={{ height: `${Math.max(12, chapterProg * 100)}%` }}
                     />
                   )}
                 </button>
